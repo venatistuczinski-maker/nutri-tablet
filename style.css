@@ -44,3 +44,13 @@
 
 .food-row [data-measure-source]{flex-basis:100%}
 .food-row select{min-width:0;max-width:100%}
+
+.weekly-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin:.8rem 0}
+#weekly-save-status:empty{display:none}
+#print-report .report-day{margin:1rem 0;padding:0;border:0}
+#print-report .report-day h3{margin-bottom:.3rem}
+#print-report .report-day ul{margin:0;padding-left:1rem}
+@media print{
+  #print-report .report-day h3{break-after:avoid}
+  #print-report .report-day thead{display:table-header-group}
+}

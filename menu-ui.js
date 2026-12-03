@@ -26,7 +26,7 @@ function measureDraft(state) {
     changed = true;
   }, commit(next) {
     if (changed) next.measurePreferences = values;
-  }};
+  }, saved() {changed = false;}};
 }
 
 function bindBatchMeasures(form, notify) {
@@ -69,9 +69,9 @@ function readCustomFood(form) {
   return food;
 }
 
-export function createNutritionUI({main, esc, notify, discard, markDirty, persist}) {
-  let date, phase, people, recipeId;
-  const reset = () => { date = localDate(); phase = 'planned'; people = 30; recipeId = ''; };
+export function createNutritionUI({main, esc, notify, discard, markDirty, persist, openWeekReport}) {
+  let date, phase, people, recipeId, flushMenu;
+  const reset = () => { date = localDate(); phase = 'planned'; people = 30; recipeId = ''; flushMenu = undefined; };
   reset();
 
   function itemEditor(items, customFoods, recipes, weights, changed, update, readonly, registerFood) {
@@ -238,22 +238,31 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
   }
 
   const completeItems = items => items.filter(item => Number.isFinite(grams(item)) && grams(item) > 0);
-  function renderMenus(state, readonly) {
+  function renderMenus(state, readonly, work) {
     const dates = weekDates(date);
-    const entries = structuredClone(mealItems(state, date, phase));
-    const customFoods = [...(state.customFoods ?? [])];
-    const newFoods = [];
-    const weights = measureDraft(state);
+    work ??= {state, drafts: new Map(), touched: new Set(), customFoods: [...(state.customFoods ?? [])],
+      newFoods: [], weights: measureDraft(state), timer: null, saving: false};
+    const {drafts, touched, customFoods, newFoods, weights} = work;
+    const day = date;
+    const edition = phase;
+    const key = day + '/' + edition;
+    if (!drafts.has(key)) drafts.set(key, structuredClone(mealItems(work.state, day, edition)));
+    const entries = drafts.get(key);
+    const weekLabel = monday => `${dateLabel(monday)} a ${dateLabel(weekDates(monday).at(-1))}`;
     main.innerHTML = `<h1>Cardápio semanal</h1>
       <section><div class="nutrition-controls"><label>Data do cardápio<input id="menu-date" type="date" value="${date}"></label>
       <label>Registro<select id="menu-phase"><option value="planned">Planejado</option><option value="served">Realizado</option></select></label></div>
       <div class="week-days" aria-label="Dias da semana">${dates.map((day, index) => `<button type="button" class="secondary" data-date="${day}" aria-pressed="${day === date}">${days[index]} ${dateLabel(day).slice(0, 5)}${Object.keys(state.datedMenus?.[day] ?? {}).length ? ' •' : ''}</button>`).join('')}</div>
-      <label>Histórico de datas registradas<select id="menu-history"><option value="">Selecionar data</option>${Object.keys(state.datedMenus ?? {}).sort().reverse().map(day => `<option value="${day}" ${day === date ? 'selected' : ''}>${dateLabel(day)}</option>`).join('')}</select></label>
+      <p>Semana de ${weekLabel(dates[0])}</p>
+      <label>Histórico por semana<select id="menu-history"><option value="">Selecionar semana</option></select></label>
+      <div class="weekly-actions"><button type="button" class="secondary" id="kitchen-week">Imprimir para a cozinha</button>
+      <button type="button" class="secondary" id="pdf-week">Exportar PDF nutricional</button></div>
+      <p id="weekly-save-status" role="status"></p>
       <p id="daily-vet" class="nutrition-total" aria-live="polite"></p>
       <p>Quantidades por pessoa. Use frações decimais, como 0,5 fatia ou 2 colheres.</p>${measureHelp}
       <form id="dated-menu-form">${meals.map((name, index) => `<fieldset class="nutrition-meal"><legend>${name}</legend><div data-meal="${index}"></div><p data-vet="${index}" class="nutrition-total"></p></fieldset>`).join('')}
       ${readonly ? '' : '<button type="button" class="secondary" data-batch-measures>Aprovar e guardar medidas deste formulário</button>'}
-      <button ${readonly ? 'hidden' : ''}>Salvar cardápio</button></form>${source}</section>
+      <button ${readonly ? 'hidden' : ''}>Salvar cardápio da semana</button></form>${source}</section>
       ${readonly ? '' : `<dialog id="menu-food-dialog" aria-labelledby="menu-food-title">
         <h2 id="menu-food-title">Cadastrar alimento</h2>
         <p>Use valores por 100 g de parte comestível, obtidos do rótulo ou de fonte nutricional validada. Salve o cardápio para gravar o alimento no cofre.</p>
@@ -296,46 +305,131 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
       dialog.querySelector('[data-cancel-food]').onclick = () => dialog.close();
     }
     entries.forEach((items, index) => main.querySelector(`[data-meal="${index}"]`)
-      .append(itemEditor(items, customFoods, state.technicalRecipes ?? {}, weights, markDirty, update, readonly, addFood)));
+      .append(itemEditor(items, customFoods, state.technicalRecipes ?? {}, weights, menuChanged, update, readonly, addFood)));
     update();
     const dateInput = main.querySelector('#menu-date');
     const phaseInput = main.querySelector('#menu-phase');
+    const history = main.querySelector('#menu-history');
+    const menuForm = main.querySelector('#dated-menu-form');
+    const saveStatus = main.querySelector('#weekly-save-status');
     phaseInput.value = phase;
-    const switchDate = next => {
-      if (!validDate(next) || !discard()) { dateInput.value = date; return; }
+
+    function updateHistory() {
+      const weeks = new Set(Object.keys(work.state.datedMenus ?? {}).map(day => weekDates(day)[0]));
+      history.replaceChildren(new Option('Selecionar semana', ''), ...[...weeks].sort().reverse()
+        .map(monday => new Option(weekLabel(monday), monday)));
+      history.value = weeks.has(dates[0]) ? dates[0] : '';
+      for (const button of main.querySelectorAll('[data-date]')) {
+        const day = button.dataset.date;
+        const saved = Boolean(work.state.datedMenus?.[day]?.[edition]);
+        button.textContent = days[dates.indexOf(day)] + ' ' + dateLabel(day).slice(0, 5) + (saved ? ' •' : '');
+      }
+    }
+
+    function scheduleSave() {
+      clearTimeout(work.timer);
+      work.timer = setTimeout(() => {
+        if (menuForm.isConnected && !dialog?.open) saveWeek(false);
+      }, 1200);
+    }
+
+    function menuChanged() {
+      touched.add(key);
+      markDirty();
+      saveStatus.textContent = 'Alterações aguardando salvamento automático.';
+      scheduleSave();
+    }
+
+    async function saveWeek(manual) {
+      if (readonly) return true;
+      if (work.saving || !menuForm.isConnected) return false;
+      clearTimeout(work.timer);
+      if (!manual && !touched.size) return true;
+      const writes = new Map([...touched].map(key => [key, drafts.get(key)]));
+      if (manual) writes.set(key, entries);
+      try {
+        for (const [key, items] of writes) {
+          try { items.forEach(meal => validateItems(meal, true)); }
+          catch { throw Error(`Revise as quantidades e aprove as medidas pendentes de ${dateLabel(key.split('/')[0])}.`); }
+        }
+      } catch (error) {
+        saveStatus.textContent = error.message;
+        if (manual) notify(error.message);
+        return false;
+      }
+      work.saving = true;
+      saveStatus.textContent = 'Salvando no cofre…';
+      try {
+        const ok = await persist(next => {
+          weights.commit(next);
+          if (newFoods.length) {
+            next.customFoods ??= [];
+            next.customFoods.push(...newFoods);
+          }
+          next.datedMenus ??= {};
+          if (manual) {
+            for (const day of dates) {
+              next.datedMenus[day] ??= {};
+              next.datedMenus[day][edition] ??= meals.map(() => []);
+            }
+          }
+          for (const [key, items] of writes) {
+            const [day, phase] = key.split('/');
+            next.datedMenus[day] ??= {};
+            next.datedMenus[day][phase] = items;
+          }
+        }, manual ? 'Cardápio salvo.' : '', saved => {
+          work.state = saved;
+          touched.clear();
+          newFoods.length = 0;
+          weights.saved();
+          updateHistory();
+          updateShopping();
+        }, {renderAfter: false});
+        saveStatus.textContent = ok ? 'Semana salva no cofre.' : 'Erro ao salvar. As alterações continuam abertas para nova tentativa.';
+        if (!ok) markDirty();
+        return ok;
+      } finally { work.saving = false; }
+    }
+
+    flushMenu = () => menuForm.isConnected ? saveWeek(false) : Promise.resolve(true);
+    if (touched.size) {
+      saveStatus.textContent = 'Alterações aguardando salvamento automático.';
+      scheduleSave();
+    }
+    updateHistory();
+    dialog?.addEventListener('close', () => {if (touched.size) scheduleSave();});
+
+    const switchDate = async next => {
+      if (!validDate(next) || work.saving) { dateInput.value = day; return; }
+      if (!dates.includes(next)) {
+        if (!(await saveWeek(false)) && !discard()) { dateInput.value = day; updateHistory(); return; }
+        date = next;
+        renderMenus(work.state, readonly);
+        return;
+      }
       date = next;
-      renderMenus(state, readonly);
+      renderMenus(work.state, readonly, work);
     };
     dateInput.onchange = () => switchDate(dateInput.value);
-    const history = main.querySelector('#menu-history');
-    history.onchange = () => {
-      switchDate(history.value);
-      if (history.isConnected) history.value = Object.hasOwn(state.datedMenus ?? {}, date) ? date : '';
-    };
+    history.onchange = () => {if (history.value) switchDate(history.value);};
     main.querySelectorAll('[data-date]').forEach(button => button.onclick = () => switchDate(button.dataset.date));
     phaseInput.onchange = () => {
-      if (!discard()) { phaseInput.value = phase; return; }
+      if (work.saving) {phaseInput.value = edition; return;}
       phase = phaseInput.value;
-      renderMenus(state, readonly);
+      renderMenus(work.state, readonly, work);
     };
-    const menuForm = main.querySelector('#dated-menu-form');
     bindBatchMeasures(menuForm, notify);
     menuForm.onsubmit = event => {
       event.preventDefault();
-      if (readonly) return;
-      try { entries.forEach(items => validateItems(items, true)); }
-      catch (error) { return notify(error.message); }
-      persist(next => {
-        weights.commit(next);
-        if (newFoods.length) {
-          next.customFoods ??= [];
-          next.customFoods.push(...newFoods);
-        }
-        next.datedMenus ??= {};
-        next.datedMenus[date] ??= {};
-        next.datedMenus[date][phase] = entries;
-      }, 'Cardápio salvo.');
+      saveWeek(true);
     };
+    const showReport = async kind => {
+      if (await saveWeek(false)) openWeekReport({date: day, phase: edition, kind});
+      else notify('Conclua as medidas pendentes antes de abrir o relatório.');
+    };
+    main.querySelector('#kitchen-week').onclick = () => showReport('kitchen');
+    main.querySelector('#pdf-week').onclick = () => showReport('weekly');
     const peopleInput = main.querySelector('#shopping-people');
     const list = main.querySelector('#shopping-list');
     function updateShopping() {
@@ -344,7 +438,7 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
         return;
       }
       people = peopleInput.valueAsNumber;
-      list.innerHTML = shoppingList(state, dates, people).map(row =>
+      list.innerHTML = shoppingList(work.state, dates, people).map(row =>
         `<li>${esc(row.name)} · ${format(row.weight)} g</li>`).join('') || '<li>Nenhum item planejado nesta semana.</li>';
     }
     peopleInput.oninput = updateShopping;
@@ -441,5 +535,5 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
     };
   }
 
-  return {renderMenus, renderRecipes, renderFoods, reset};
+  return {renderMenus, renderRecipes, renderFoods, reset, flushMenu: () => flushMenu?.() ?? Promise.resolve(true)};
 }

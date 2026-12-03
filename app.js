@@ -4,7 +4,7 @@ import { LocalVault } from './local-vault.js';
 import {validateChild,validateMeasurement} from './domain.js';
 import {createNutritionUI} from './menu-ui.js';
 import {localDate,mealItems,totals} from './nutrition.js';
-let state={children:[],menus:{}},page='home',selected,revision=0,csrf='',user=null,committed=null,dirty=false,saving=false;
+let state={children:[],menus:{}},page='home',selected,revision=0,csrf='',user=null,committed=null,dirty=false,saving=false,reportSelection;
 const vault=new LocalVault();const staticOnly=document.body.dataset.localOnly==='true';let mode=!staticOnly&&sessionStorage.getItem('nutrir-mode')==='server'?'server':'local',lockTimer,hiddenTimer,hiddenAt=0;
 const main=document.querySelector('#main');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -29,7 +29,7 @@ async function save(){
 }
 async function refresh(){
   if(!user||dirty||saving||main.querySelector('dialog[open]'))return;
-  try{const result=await api('state');if(result.revision!==revision){state=result.state;revision=result.revision;committed=structuredClone(state);render();}}catch(error){notify(error.message+' Verifique a conexão.');}
+  try{const account=user;const result=await api('state');if(user===account&&!dirty&&!saving&&result.revision>revision){state=result.state;revision=result.revision;committed=structuredClone(state);render();}}catch(error){notify(error.message+' Verifique a conexão.');}
 }
 function lock(){
   if(saving){setTimeout(lock,500);return;}
@@ -38,6 +38,7 @@ function lock(){
 function activity(){if(user&&mode==='local'){clearTimeout(lockTimer);lockTimer=setTimeout(lock,5*60*1000);}}
 function login(){
   nutritionUI.reset();
+  reportSelection=undefined;
   document.querySelector('nav').hidden=true;document.querySelector('#account')?.remove();
   main.innerHTML=`<section><h1>Entrar no Nutrir</h1><p>${mode==='local'?'Cofre neste tablet. Funciona offline, sem mensalidade. Cada conta local possui seus próprios registros.':'Modo servidor: requer um servidor previamente configurado.'}</p><form id="login-form"><label>Usuário<input name="username" autocomplete="username" required maxlength="80" pattern="[a-zA-Z0-9._-]{3,80}"></label><label>Senha<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label><button>Entrar</button>${mode==='local'?'<button type="button" id="create-vault" class="secondary">Criar conta local</button>':''}</form><p>Use apenas dados fictícios. No modo local, não há recuperação de senha nem sincronização automática. Exporte backups regularmente.</p><button id="switch-mode" class="secondary">${mode==='local'?'Usar servidor existente':'Usar cofre local gratuito'}</button></section>`;
   const form=main.querySelector('form');let busy=false;
@@ -59,7 +60,7 @@ async function load(){
   document.querySelector('nav').hidden=false;document.querySelector('[data-page=backup]').hidden=mode!=='local';document.querySelector('nav p').textContent=mode==='local'?'Cofre local criptografado. Somente dados fictícios.':'Servidor conectado. Somente dados fictícios.';
   document.querySelector('#account')?.remove();const account=document.createElement('div');account.id='account';account.className='row';
   const name=document.createElement('span');name.textContent=user.username+(mode==='local'?' · Cofre local · ':' · Servidor · ')+({admin:'Administrador',editor:'Editor',reader:'Leitura'}[user.role]);
-  const logout=document.createElement('button');logout.textContent=mode==='local'?'Bloquear / Sair':'Sair';logout.onclick=async()=>{if(saving)return;try{await api('logout',{method:'POST',body:'{}'});user=null;state={children:[],menus:{}};committed=null;csrf='';clearTimeout(lockTimer);login();}catch(e){notify(e.message);}};account.append(name,logout);document.querySelector('header').after(account);render();
+  const logout=document.createElement('button');logout.textContent=mode==='local'?'Bloquear / Sair':'Sair';logout.onclick=async()=>{if(saving)return;if(page==='menus'&&dirty)await nutritionUI.flushMenu();if(saving||(dirty&&!confirm('Sair e descartar alterações ainda não salvas?')))return;dirty=false;try{await api('logout',{method:'POST',body:'{}'});user=null;state={children:[],menus:{}};committed=null;csrf='';clearTimeout(lockTimer);login();}catch(e){notify(e.message);}};account.append(name,logout);document.querySelector('header').after(account);render();
 }
 function title(k,t,p){return `<div class="eyebrow">${k}</div><h1>${t}</h1><p class="muted">${p}</p>`;}
 function options(){return state.children.map(c=>`<option value="${esc(c.id)}" ${c.id===selected?'selected':''}>${esc(c.name)}</option>`).join('');}
@@ -71,7 +72,7 @@ if(page==='growth'){const c=state.children.find(c=>c.id===selected)||state.child
 if(page==='menus')nutritionUI.renderMenus(state,user.role==='reader');
 if(page==='recipes')nutritionUI.renderRecipes(state,user.role==='reader');
 if(page==='foods')nutritionUI.renderFoods(state,user.role==='reader');
-if(page==='reports')renderReports(main,state,esc,selected);
+if(page==='reports')renderReports(main,state,esc,selected,reportSelection);
 if(page==='backup'&&mode==='local')main.innerHTML=title('Proteção local','Backups e armazenamento','Faça uma cópia antes de restaurar. Perder a senha e o backup pode significar perder todos os registros.')+`<section><h2>Armazenamento do tablet</h2><p id="storage-status">Verificando persistência…</p><button id="persist" class="secondary">Solicitar armazenamento persistente</button><p>Mesmo com persistência, limpar dados do Chrome, remover o perfil ou perder o tablet pode apagar o cofre. Guarde cópias em outro dispositivo ou pendrive.</p></section><div class="grid"><section><h2>Exportar backup criptografado</h2><form id="export-form"><label>Senha do backup<input name="password" type="password" minlength="12" maxlength="256" required autocomplete="new-password"></label><label>Confirmar senha do backup<input name="confirm" type="password" minlength="12" maxlength="256" required autocomplete="new-password"></label><button>Baixar backup criptografado</button></form><p>A senha pode ser diferente da conta local. Guarde-a separada do arquivo. Confira o arquivo na pasta Downloads.</p></section><section><h2>Restaurar backup</h2><form id="restore-form"><label>Arquivo de backup<input name="file" type="file" accept=".nutrir,application/json" required></label><label>Senha usada no backup<input name="password" type="password" minlength="12" maxlength="256" required autocomplete="off"></label><button>Verificar e restaurar backup</button></form><p>A restauração substitui todos os registros desta conta local; não mescla dispositivos. A senha de entrada atual é mantida. Outros cofres não são alterados.</p></section></div>`;
 bind();
 main.querySelectorAll('#child-form input,#child-form textarea,#measurement-form input').forEach(el=>el.addEventListener('input',()=>dirty=true));
@@ -96,18 +97,21 @@ const nutritionUI=createNutritionUI({
     dirty=false;
     return true;
   },
-  persist:async (change,message,onSuccess)=>{
+  openWeekReport:selection=>{reportSelection=selection;page='reports';render();},
+  persist:async (change,message,onSuccess,{renderAfter=true}={})=>{
     if(saving)return false;
-    change(state);
+    const next=structuredClone(state);
+    change(next);
+    state=next;
     main.inert=true;
     try{
       const ok=await save();
-      if(ok){onSuccess?.();render();notify(message);}
+      if(ok){onSuccess?.(state);if(renderAfter)render();if(message)notify(message);}
       return ok;
     }finally{main.inert=false;}
   },
 });
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{if(saving)return;if(dirty&&!confirm('Descartar alterações ainda não salvas?'))return;dirty=false;page=b.dataset.page;render();refresh();});
+document.querySelectorAll('nav button').forEach(b=>b.onclick=async()=>{if(saving)return;if(page==='menus'&&dirty)await nutritionUI.flushMenu();if(saving||(dirty&&!confirm('Descartar alterações ainda não salvas?')))return;dirty=false;reportSelection=undefined;page=b.dataset.page;render();refresh();});
 window.addEventListener('online',refresh);
 setInterval(refresh,15000);
 window.addEventListener('beforeunload',e=>{if(dirty||saving){e.preventDefault();e.returnValue='';}});
@@ -115,7 +119,7 @@ if(mode==='server'){try{const session=await api('session');user=session.user;csr
 setupAppUpdate({canReload:()=>!dirty&&!saving,notify});
 
 for(const event of ['pointerdown','keydown','input'])document.addEventListener(event,activity,{passive:true});
-document.addEventListener('visibilitychange',()=>{clearTimeout(hiddenTimer);if(document.hidden){hiddenAt=Date.now();if(mode==='local'&&user)hiddenTimer=setTimeout(lock,60000);}else if(hiddenAt&&Date.now()-hiddenAt>=60000&&mode==='local'&&user){hiddenAt=0;lock();}});
+document.addEventListener('visibilitychange',()=>{clearTimeout(hiddenTimer);if(document.hidden){hiddenAt=Date.now();if(page==='menus'&&dirty&&!main.querySelector('dialog[open]'))nutritionUI.flushMenu();if(mode==='local'&&user)hiddenTimer=setTimeout(lock,60000);}else if(hiddenAt&&Date.now()-hiddenAt>=60000&&mode==='local'&&user){hiddenAt=0;lock();}});
 window.addEventListener('pagehide',()=>{if(mode==='local'&&user)lock();});
 
 let installPrompt;

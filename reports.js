@@ -1,20 +1,20 @@
 import {days, meals, validDate} from './domain.js';
-import {localDate, mealItems, totals, weekDates} from './nutrition.js';
+import {grams, itemFood, localDate, mealItems, totals, weekDates} from './nutrition.js';
 
 const fmt = date => date.split('-').reverse().join('/');
 const decimal = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 2});
 const num = value => decimal.format(value);
 
-export function renderReports(main, state, esc, selected) {
+export function renderReports(main, state, esc, selected, selection = {}) {
   main.innerHTML = `<h1>Relatórios</h1><section class="report-controls">
     <label>Relatório<select id="report-kind">
-      <option value="individual">Evolução individual</option><option value="weekly">Cardápio semanal</option>
+      <option value="individual">Evolução individual</option><option value="weekly">Cardápio semanal nutricional</option><option value="kitchen">Cardápio para a cozinha</option>
     </select></label>
     <label id="report-person-field">Pessoa acompanhada<select id="report-person">
       ${state.children.map(person => `<option value="${esc(person.id)}"${person.id === selected ? ' selected' : ''}>${esc(person.name)}</option>`).join('')}
     </select></label>
     <div class="nutrition-controls" id="report-menu-fields" hidden>
-      <label>Data da semana<input id="report-date" type="date" value="${localDate()}"></label>
+      <label>Data da semana<input id="report-date" type="date" value="${selection.date ?? localDate()}"></label>
       <label>Registro<select id="report-phase"><option value="planned">Planejado</option><option value="served">Realizado</option></select></label>
     </div>
     <p>Na janela de impressão, escolha “Salvar como PDF” para gerar um arquivo. O PDF e a impressão ficam fora do cofre.</p>
@@ -30,6 +30,19 @@ export function renderReports(main, state, esc, selected) {
   const print = main.querySelector('#report-print');
   const preview = main.querySelector('#print-report');
   const heading = '<p class="report-brand">Nutrir · Casa de Acolhimento · Ambiente de demonstração</p>';
+
+  kind.value = selection.kind ?? 'individual';
+  phaseInput.value = selection.phase ?? 'planned';
+
+  function details(items) {
+    if (!items.length) return '—';
+    return `<ul>${items.map(item => {
+      const name = itemFood(item)?.name ?? item.recipe.name;
+      const weight = grams(item);
+      return `<li>${esc(name)} · ${num(item.quantity)} ${esc(item.unit)}${Number.isFinite(weight) && weight > 0
+        ? item.unit === 'g' ? '' : ` (${num(weight)} g)` : ' (peso pendente)'}</li>`;
+    }).join('')}</ul>`;
+  }
 
   function update() {
     individual.hidden = kind.value !== 'individual';
@@ -57,19 +70,29 @@ export function renderReports(main, state, esc, selected) {
     }
     const dates = weekDates(dateInput.value);
     const phase = phaseInput.value;
-    preview.innerHTML = `${heading}<h2>Cardápio semanal · ${phase === 'planned' ? 'Planejado' : 'Realizado'}</h2>
-      <p>${fmt(dates[0])} a ${fmt(dates.at(-1))} · Valores por pessoa</p>
-      <table><thead><tr><th scope="col">Dia</th><th scope="col">Refeição</th><th scope="col">VET (kcal)</th><th scope="col">Proteínas (g)</th><th scope="col">Carboidratos (g)</th><th scope="col">Lipídios (g)</th></tr></thead>
-      <tbody>${dates.map((date,index) => {
+    const kitchen = kind.value === 'kitchen';
+    const type = phase === 'planned' ? 'Planejado' : 'Realizado';
+    const headers = ['VET (kcal)', 'Proteínas (g)', 'Carboidratos (g)', 'Lipídios (g)'];
+    const cells = values => ['kcal','protein','carbs','fat'].map(key => `<td>${num(values[key])}</td>`).join('');
+    preview.innerHTML = `${heading}<h2>${kitchen ? 'Cardápio para a cozinha' : 'Cardápio semanal nutricional'} · ${type}</h2>
+      <p>${fmt(dates[0])} a ${fmt(dates.at(-1))} · Quantidades por pessoa</p>
+      ${dates.map((date,index) => {
         const entries = mealItems(state,date,phase);
         const registered = state.datedMenus?.[date]?.[phase];
-        const dateLabel = `${days[index]} · ${fmt(date)}`;
-        if (!registered) return `<tr><td>${dateLabel}</td><td colspan="5">Sem registro</td></tr>`;
-        return entries.map((items, meal) => {
-          const values = totals(items);
-          return `<tr><td>${meal === 0 ? dateLabel : ''}</td><td>${meals[meal]}</td><td>${num(values.kcal)}</td><td>${num(values.protein)}</td><td>${num(values.carbs)}</td><td>${num(values.fat)}</td></tr>`;
-        }).join('') + `<tr class="report-total"><td></td><th scope="row">Total do dia</th>${['kcal','protein','carbs','fat'].map(key => `<td>${num(totals(entries.flat())[key])}</td>`).join('')}</tr>`;
-      }).join('')}</tbody></table>`;
+        const title = `<h3>${days[index]} · ${fmt(date)}</h3>`;
+        if (!registered || !entries.some(items => items.length)) return `<section class="report-day">${title}<p>Sem refeições registradas.</p></section>`;
+        const items = entries.flat();
+        const incomplete = items.some(item => !Number.isFinite(grams(item)) || grams(item) <= 0 ||
+          item.recipe?.items.some(entry => !Number.isFinite(grams(entry)) || grams(entry) <= 0));
+        return `<section class="report-day">${title}
+          <table><thead><tr><th scope="col">Refeição</th><th scope="col">Alimentos e preparações</th>
+            ${kitchen ? '' : headers.map(header => `<th scope="col">${header}</th>`).join('')}</tr></thead>
+          <tbody>${entries.map((items, meal) => `<tr><th scope="row">${meals[meal]}</th><td>${details(items)}</td>
+            ${kitchen ? '' : cells(totals(items))}</tr>`).join('')}
+          ${kitchen ? '' : `<tr class="report-total"><th scope="row" colspan="2">Total do dia${incomplete ? ' (parcial)' : ''}</th>
+            ${cells(totals(items))}</tr>`}</tbody></table></section>`;
+      }).join('')}`;
+
   }
   for (const input of [kind, personSelect, dateInput, phaseInput]) input.onchange = update;
   print.onclick = () => {if (!print.disabled) window.print();};
