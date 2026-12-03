@@ -48,7 +48,9 @@ export function renderReports(main, state, esc, selected, selection = {}) {
   }
 
   function kitchenGrid(dates, phase, type) {
-    const week = dates.map(date => mealItems(state, date, phase));
+    const week = dates.slice(0, -1).map(date => mealItems(state, date, phase));
+    const kitchenMeals = meals.map((name, index) => ({name, index}))
+      .filter(({name}) => name !== 'Lanche da manhã' && name !== 'Ceia');
     const energy = items => {
       if (!items.length) return '—';
       const partial = items.some(hasPendingWeight);
@@ -60,13 +62,14 @@ export function renderReports(main, state, esc, selected, selection = {}) {
       <table class="kitchen-grid"><thead><tr><th scope="col">Refeição</th>
         ${dates.map((date, i) => `<th scope="col">${days[i]}${i < 5 ? '-feira' : ''}<br>${fmt(date).slice(0, 5)}</th>`).join('')}
       </tr></thead><tbody>
-        ${meals.map((name, i) => `<tr><th scope="row">${name}</th>${week.map(day => {
-          const items = day[i];
+        ${kitchenMeals.map(({name, index}, row) => `<tr><th scope="row">${name}</th>${week.map(day => {
+          const items = day[index];
           return `<td>${details(items)}${items.length ? `<p class="meal-energy">VET: ${energy(items)}</p>` : ''}</td>`;
-        }).join('')}</tr>`).join('')}
-        <tr class="report-total"><th scope="row">VET diário</th>${week.map(day => `<td>${energy(day.flat())}</td>`).join('')}</tr>
+        }).join('')}${row === 0 ? `<td rowspan="${kitchenMeals.length}" class="missionary-day"><strong>Dia dos Missionários</strong></td>` : ''}</tr>`).join('')}
+        <tr class="report-total"><th scope="row">VET diário</th>${week.map(day =>
+          `<td>${energy(kitchenMeals.flatMap(({index}) => day[index]))}</td>`).join('')}<td>Sem cálculo nutricional</td></tr>
       </tbody></table>
-      <p class="report-note">VET calculado para os itens registrados com peso disponível. O traço indica ausência de itens registrados.</p>`;
+      <p class="report-note">O VET diário soma as refeições desta grade com peso disponível. O traço indica ausência de itens registrados.</p>`;
   }
 
   function update() {
