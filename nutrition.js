@@ -67,7 +67,7 @@ export function mealItems(state, date, phase) {
   return dinnerIsLinked(state, date, phase) ? withLinkedDinner(entries) : entries;
 }
 
-export function shoppingList(state, dates, people) {
+export function ingredientList(items, people) {
   const weights = new Map();
   function add(item, scale) {
     const weight = grams(item) * scale;
@@ -78,9 +78,13 @@ export function shoppingList(state, dates, people) {
       weights.set(food.id, {name: food.name, weight: (previous?.weight ?? 0) + weight});
     } else item.recipe.items.forEach(ingredient => add(ingredient, weight / item.recipe.yieldGrams));
   }
-  for (const date of dates) mealItems(state, date, 'planned').flat().forEach(item => add(item, people));
+  items.forEach(item => add(item, people));
   return [...weights.values()]
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+}
+
+export function shoppingList(state, dates, people) {
+  return ingredientList(dates.flatMap(date => mealItems(state, date, 'planned').flat()), people);
 }
 
 export function validateItems(items, allowRecipe, allowMissingWeight = false) {

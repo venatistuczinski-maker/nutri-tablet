@@ -475,7 +475,7 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
       saveWeek(true);
     };
     const showReport = async kind => {
-      if (await saveWeek(false)) openWeekReport({date: day, phase: edition, kind});
+      if (await saveWeek(false)) openWeekReport({date: day, phase: edition, kind, people});
       else notify('Conclua as medidas pendentes antes de abrir o relatório.');
     };
     main.querySelector('#kitchen-week').onclick = () => showReport('kitchen');

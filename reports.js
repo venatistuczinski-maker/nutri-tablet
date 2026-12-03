@@ -1,9 +1,11 @@
 import {days, meals, validDate} from './domain.js';
-import {grams, itemFood, localDate, mealItems, totals, weekDates} from './nutrition.js';
+import {grams, ingredientList, itemFood, localDate, mealItems, totals, weekDates} from './nutrition.js';
 
 const fmt = date => date.split('-').reverse().join('/');
 const decimal = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 2});
 const num = value => decimal.format(value);
+const kilograms = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 3});
+const quantityLabel = weight => weight >= 1000 ? `${kilograms.format(weight / 1000)} kg` : `${num(weight)} g`;
 const longDate = new Intl.DateTimeFormat('pt-BR', {dateStyle: 'long', timeZone: 'UTC'});
 const hasPendingWeight = item => !Number.isFinite(grams(item)) || grams(item) <= 0 ||
   item.recipe?.items.some(entry => !Number.isFinite(grams(entry)) || grams(entry) <= 0);
@@ -19,6 +21,7 @@ export function renderReports(main, state, esc, selected, selection = {}) {
     <div class="nutrition-controls" id="report-menu-fields" hidden>
       <label>Data da semana<input id="report-date" type="date" value="${selection.date ?? localDate()}"></label>
       <label>Registro<select id="report-phase"><option value="planned">Planejado</option><option value="served">Realizado</option></select></label>
+      <label id="report-people-field" hidden>Pessoas para a lista de ingredientes<input id="report-people" type="number" inputmode="numeric" min="1" max="10000" required value="${selection.people ?? 30}"></label>
     </div>
     <p>Na janela de impressão, escolha “Salvar como PDF” para gerar um arquivo. O PDF e a impressão ficam fora do cofre.</p>
     <button type="button" id="report-print">Imprimir / salvar PDF</button>
@@ -30,6 +33,8 @@ export function renderReports(main, state, esc, selected, selection = {}) {
   const personSelect = main.querySelector('#report-person');
   const dateInput = main.querySelector('#report-date');
   const phaseInput = main.querySelector('#report-phase');
+  const peopleField = main.querySelector('#report-people-field');
+  const peopleInput = main.querySelector('#report-people');
   const print = main.querySelector('#report-print');
   const preview = main.querySelector('#print-report');
   const heading = '<p class="report-brand">Nutrir · Casa de Acolhimento · Ambiente de demonstração</p>';
@@ -47,7 +52,7 @@ export function renderReports(main, state, esc, selected, selection = {}) {
     }).join('')}</ul>`;
   }
 
-  function kitchenGrid(dates, phase, type) {
+  function kitchenGrid(dates, phase, type, people) {
     const week = dates.slice(0, -1).map(date => mealItems(state, date, phase));
     const kitchenMeals = meals.map((name, index) => ({name, index}))
       .filter(({name}) => name !== 'Lanche da manhã' && name !== 'Ceia');
@@ -56,6 +61,16 @@ export function renderReports(main, state, esc, selected, selection = {}) {
       const partial = items.some(hasPendingWeight);
       return `${partial ? '≥ ' : ''}${num(totals(items).kcal)} kcal${partial ? ' (parcial)' : ''}`;
     };
+    const dailyItems = week.map(day => kitchenMeals.flatMap(({index}) => day[index]));
+    const ingredients = dailyItems.map((items, index) => {
+      const rows = ingredientList(items, people);
+      const heading = `<h4>${days[index]} · ${fmt(dates[index])}</h4>`;
+      const list = rows.length ? `<ul>${rows.map(row =>
+        `<li>${esc(row.name)} · <strong>${quantityLabel(row.weight)}</strong></li>`).join('')}</ul>`
+        : items.length ? '<p>Nenhum peso disponível.</p>' : '<p>Sem refeições registradas.</p>';
+      return `<section class="ingredient-day">${heading}${list}
+        ${items.some(hasPendingWeight) ? '<p>Lista parcial: há itens com peso pendente.</p>' : ''}</section>`;
+    });
     const period = `${longDate.format(new Date(dates[0]))} a ${longDate.format(new Date(dates.at(-1)))}`;
     return `${heading}<h2>Cardápio da semana – ${period}</h2>
       <p>Cardápio para a cozinha · ${type} · Quantidades por pessoa</p>
@@ -66,15 +81,21 @@ export function renderReports(main, state, esc, selected, selection = {}) {
           const items = day[index];
           return `<td>${details(items)}${items.length ? `<p class="meal-energy">VET: ${energy(items)}</p>` : ''}</td>`;
         }).join('')}${row === 0 ? `<td rowspan="${kitchenMeals.length}" class="missionary-day"><strong>Dia dos Missionários</strong></td>` : ''}</tr>`).join('')}
-        <tr class="report-total"><th scope="row">VET diário</th>${week.map(day =>
-          `<td>${energy(kitchenMeals.flatMap(({index}) => day[index]))}</td>`).join('')}<td>Sem cálculo nutricional</td></tr>
+        <tr class="report-total"><th scope="row">VET diário</th>${dailyItems.map(items => `<td>${energy(items)}</td>`).join('')}<td>Sem cálculo nutricional</td></tr>
       </tbody></table>
-      <p class="report-note">O VET diário soma as refeições desta grade com peso disponível. O traço indica ausência de itens registrados.</p>`;
+      <p class="report-note">O VET diário soma as refeições desta grade com peso disponível. O traço indica ausência de itens registrados.</p>
+      <section class="daily-ingredients"><h3>Lista diária de ingredientes · ${num(people)} ${people === 1 ? 'pessoa' : 'pessoas'}</h3>
+        <p>${period} · ${type}. Pesos no estado descrito, sem ajuste para cascas, aparas ou cocção.</p>
+        <div class="ingredient-days">${ingredients.join('')}
+          <section class="ingredient-day"><h4>Domingo · ${fmt(dates.at(-1))}</h4><p>Dia dos Missionários.</p></section>
+        </div></section>`;
   }
 
   function update() {
     const kitchen = kind.value === 'kitchen';
     preview.classList.toggle('kitchen-layout', kitchen);
+    peopleField.hidden = !kitchen;
+    peopleInput.disabled = !kitchen;
     individual.hidden = kind.value !== 'individual';
     menu.hidden = !individual.hidden;
     if (!individual.hidden) {
@@ -102,7 +123,9 @@ export function renderReports(main, state, esc, selected, selection = {}) {
     const phase = phaseInput.value;
     const type = phase === 'planned' ? 'Planejado' : 'Realizado';
     if (kitchen) {
-      preview.innerHTML = kitchenGrid(dates, phase, type);
+      print.disabled = !peopleInput.validity.valid;
+      preview.innerHTML = print.disabled ? '<p>Informe o número de pessoas, entre 1 e 10.000.</p>'
+        : kitchenGrid(dates, phase, type, peopleInput.valueAsNumber);
       return;
     }
     const headers = ['VET (kcal)', 'Proteínas (g)', 'Carboidratos (g)', 'Lipídios (g)'];
@@ -127,6 +150,7 @@ export function renderReports(main, state, esc, selected, selection = {}) {
 
   }
   for (const input of [kind, personSelect, dateInput, phaseInput]) input.onchange = update;
+  peopleInput.oninput = update;
   print.onclick = () => {if (!print.disabled) window.print();};
   update();
 }

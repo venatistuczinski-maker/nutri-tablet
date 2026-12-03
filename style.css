@@ -74,3 +74,14 @@
 
 .remember-login{display:flex;align-items:center;gap:.65rem}
 .remember-login input{width:auto;min-height:0;margin:0;accent-color:#17633d}
+
+#print-report .daily-ingredients{margin-top:1.4rem;padding:0;border:0}
+#print-report .ingredient-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.7rem}
+#print-report .ingredient-day{margin:0;padding:.55rem .7rem;border:1px solid #bacdc2;border-radius:.4rem}
+#print-report .ingredient-day h4{margin:.2rem 0}
+#print-report .ingredient-day ul{margin:.35rem 0;padding-left:1.1rem}
+@media print{
+  #print-report .daily-ingredients{break-before:page;font-size:9pt}
+  #print-report .ingredient-days{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #print-report .ingredient-day{break-inside:avoid;overflow-wrap:anywhere}
+}
