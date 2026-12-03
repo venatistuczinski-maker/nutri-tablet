@@ -4,6 +4,9 @@ import {grams, itemFood, localDate, mealItems, totals, weekDates} from './nutrit
 const fmt = date => date.split('-').reverse().join('/');
 const decimal = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 2});
 const num = value => decimal.format(value);
+const longDate = new Intl.DateTimeFormat('pt-BR', {dateStyle: 'long', timeZone: 'UTC'});
+const hasPendingWeight = item => !Number.isFinite(grams(item)) || grams(item) <= 0 ||
+  item.recipe?.items.some(entry => !Number.isFinite(grams(entry)) || grams(entry) <= 0);
 
 export function renderReports(main, state, esc, selected, selection = {}) {
   main.innerHTML = `<h1>Relatórios</h1><section class="report-controls">
@@ -44,7 +47,31 @@ export function renderReports(main, state, esc, selected, selection = {}) {
     }).join('')}</ul>`;
   }
 
+  function kitchenGrid(dates, phase, type) {
+    const week = dates.map(date => mealItems(state, date, phase));
+    const energy = items => {
+      if (!items.length) return '—';
+      const partial = items.some(hasPendingWeight);
+      return `${partial ? '≥ ' : ''}${num(totals(items).kcal)} kcal${partial ? ' (parcial)' : ''}`;
+    };
+    const period = `${longDate.format(new Date(dates[0]))} a ${longDate.format(new Date(dates.at(-1)))}`;
+    return `${heading}<h2>Cardápio da semana – ${period}</h2>
+      <p>Cardápio para a cozinha · ${type} · Quantidades por pessoa</p>
+      <table class="kitchen-grid"><thead><tr><th scope="col">Refeição</th>
+        ${dates.map((date, i) => `<th scope="col">${days[i]}${i < 5 ? '-feira' : ''}<br>${fmt(date).slice(0, 5)}</th>`).join('')}
+      </tr></thead><tbody>
+        ${meals.map((name, i) => `<tr><th scope="row">${name}</th>${week.map(day => {
+          const items = day[i];
+          return `<td>${details(items)}${items.length ? `<p class="meal-energy">VET: ${energy(items)}</p>` : ''}</td>`;
+        }).join('')}</tr>`).join('')}
+        <tr class="report-total"><th scope="row">VET diário</th>${week.map(day => `<td>${energy(day.flat())}</td>`).join('')}</tr>
+      </tbody></table>
+      <p class="report-note">VET calculado para os itens registrados com peso disponível. O traço indica ausência de itens registrados.</p>`;
+  }
+
   function update() {
+    const kitchen = kind.value === 'kitchen';
+    preview.classList.toggle('kitchen-layout', kitchen);
     individual.hidden = kind.value !== 'individual';
     menu.hidden = !individual.hidden;
     if (!individual.hidden) {
@@ -70,11 +97,14 @@ export function renderReports(main, state, esc, selected, selection = {}) {
     }
     const dates = weekDates(dateInput.value);
     const phase = phaseInput.value;
-    const kitchen = kind.value === 'kitchen';
     const type = phase === 'planned' ? 'Planejado' : 'Realizado';
+    if (kitchen) {
+      preview.innerHTML = kitchenGrid(dates, phase, type);
+      return;
+    }
     const headers = ['VET (kcal)', 'Proteínas (g)', 'Carboidratos (g)', 'Lipídios (g)'];
     const cells = values => ['kcal','protein','carbs','fat'].map(key => `<td>${num(values[key])}</td>`).join('');
-    preview.innerHTML = `${heading}<h2>${kitchen ? 'Cardápio para a cozinha' : 'Cardápio semanal nutricional'} · ${type}</h2>
+    preview.innerHTML = `${heading}<h2>Cardápio semanal nutricional · ${type}</h2>
       <p>${fmt(dates[0])} a ${fmt(dates.at(-1))} · Quantidades por pessoa</p>
       ${dates.map((date,index) => {
         const entries = mealItems(state,date,phase);
@@ -82,15 +112,14 @@ export function renderReports(main, state, esc, selected, selection = {}) {
         const title = `<h3>${days[index]} · ${fmt(date)}</h3>`;
         if (!registered || !entries.some(items => items.length)) return `<section class="report-day">${title}<p>Sem refeições registradas.</p></section>`;
         const items = entries.flat();
-        const incomplete = items.some(item => !Number.isFinite(grams(item)) || grams(item) <= 0 ||
-          item.recipe?.items.some(entry => !Number.isFinite(grams(entry)) || grams(entry) <= 0));
+        const incomplete = items.some(hasPendingWeight);
         return `<section class="report-day">${title}
           <table><thead><tr><th scope="col">Refeição</th><th scope="col">Alimentos e preparações</th>
-            ${kitchen ? '' : headers.map(header => `<th scope="col">${header}</th>`).join('')}</tr></thead>
+            ${headers.map(header => `<th scope="col">${header}</th>`).join('')}</tr></thead>
           <tbody>${entries.map((items, meal) => `<tr><th scope="row">${meals[meal]}</th><td>${details(items)}</td>
-            ${kitchen ? '' : cells(totals(items))}</tr>`).join('')}
-          ${kitchen ? '' : `<tr class="report-total"><th scope="row" colspan="2">Total do dia${incomplete ? ' (parcial)' : ''}</th>
-            ${cells(totals(items))}</tr>`}</tbody></table></section>`;
+            ${cells(totals(items))}</tr>`).join('')}
+          <tr class="report-total"><th scope="row" colspan="2">Total do dia${incomplete ? ' (parcial)' : ''}</th>
+            ${cells(totals(items))}</tr></tbody></table></section>`;
       }).join('')}`;
 
   }

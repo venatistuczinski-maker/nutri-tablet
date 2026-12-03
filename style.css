@@ -54,3 +54,19 @@
   #print-report .report-day h3{break-after:avoid}
   #print-report .report-day thead{display:table-header-group}
 }
+
+#print-report .kitchen-grid{table-layout:fixed;min-width:850px}
+#print-report .kitchen-grid :is(th,td){border:1px solid #a9a9a9;vertical-align:top;overflow-wrap:anywhere}
+#print-report .kitchen-grid thead th{background:#e7e6e6;text-align:center}
+#print-report .kitchen-grid th:first-child{width:10%}
+#print-report .kitchen-grid ul{padding:0;margin:0;list-style:none}
+#print-report .kitchen-grid li+li{margin-top:.28em}
+#print-report .kitchen-grid .meal-energy{font-size:.9em;margin:.42em 0 0}
+#print-report .kitchen-grid .report-total{background:#f2f2f2}
+#print-report .report-note{font-size:.9em}
+@media print{
+  @page kitchen-menu{size:A4 landscape;margin:9mm}
+  #print-report.kitchen-layout{page:kitchen-menu}
+  #print-report .kitchen-grid{min-width:0;font-size:9pt;line-height:1.25;print-color-adjust:exact}
+  #print-report .kitchen-grid :is(th,td){padding:4px}
+}
