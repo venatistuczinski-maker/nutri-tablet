@@ -48,7 +48,7 @@ const preparationNames = [
 ];
 
 function searchTerms(choice, name) {
-  const extra = [normalize(aliases.get(choice.food?.id) ?? '')];
+  const extra = [normalize(aliases.get(choice.food?.id) ?? ''), normalize(choice.keywords ?? '')];
   if (choice.food) {
     for (const [pattern, words] of meatNames) {
       if (pattern.test(name)) extra.push(words);

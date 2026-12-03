@@ -7,6 +7,14 @@ import {canLinkDinner, dinnerIndex, dinnerIsLinked, grams, itemFood, localDate, 
 const number = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 2});
 const format = value => number.format(value);
 const dateLabel = date => date.split('-').reverse().join('/');
+const fruitSaladId = '10000000-0000-4000-8000-000000000003';
+const fruitSalad = {
+  name: 'Salada de frutas',
+  instructions: 'Misture banana-prata, maçã Fuji e mamão Formosa em partes iguais de peso comestível.',
+  yieldGrams: 300,
+  portions: 3,
+  items: [182, 222, 225].map(food => ({food, quantity: 100, unit: 'g'})),
+};
 const extraFoods = [
   {id: '10000000-0000-4000-8000-000000000001', name: 'Cacau em pó sem açúcar',
     source: 'USDA SR28 · alimento 19165', kcal: 228, protein: 19.60, carbs: 57.90, fat: 13.70},
@@ -84,9 +92,14 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
   function itemEditor(items, customFoods, recipes, weights, changed, update, readonly, registerFood, snackPicker = false) {
     const root = document.createElement('div');
     const preparations = Object.entries(recipes).map(([recipeId, recipe]) => ({name: recipe.name, detail: 'Ficha técnica', item: {recipe, recipeId}}));
+    if (registerFood) preparations.push({
+      name: fruitSalad.name, detail: 'Receita padrão · banana, maçã e mamão em partes iguais · 100 g por porção',
+      keywords: 'lanches lanche sem acucar adicionado',
+      item: {recipe: fruitSalad, recipeId: fruitSaladId},
+    });
     root.innerHTML = `<div class="food-rows"></div><div class="picker" ${readonly ? 'hidden' : ''}>${snackPicker ? `<div class="weekly-actions" aria-label="Atalhos de lanche">
-      ${['Torrada', 'Leite com Nescau', 'Cacau em pó', 'Leite integral', 'Lanches'].map(term => `<button type="button" class="secondary" data-snack-search="${term}">${term}</button>`).join('')}
-      </div>` : ''}<label>Buscar alimento${Object.keys(recipes).length ? ' ou preparação' : ''}<input type="search" autocomplete="off"></label><p class="search-status" role="status"></p><div class="search-results"></div><button type="button" class="secondary" data-more-food hidden>Mostrar mais resultados</button>${registerFood ? '<button type="button" class="secondary" data-register-food>Cadastrar alimento</button>' : ''}</div>`;
+      ${['Torrada', 'Leite com Nescau', 'Cacau em pó', 'Leite integral', 'Salada de frutas', 'Lanches'].map(term => `<button type="button" class="secondary" data-snack-search="${term}">${term}</button>`).join('')}
+      </div>` : ''}<label>Buscar alimento${preparations.length ? ' ou preparação' : ''}<input type="search" autocomplete="off"></label><p class="search-status" role="status"></p><div class="search-results"></div><button type="button" class="secondary" data-more-food hidden>Mostrar mais resultados</button>${registerFood ? '<button type="button" class="secondary" data-register-food>Cadastrar alimento</button>' : ''}</div>`;
     const rows = root.querySelector('.food-rows');
     const search = root.querySelector('input[type=search]');
     const results = root.querySelector('.search-results');
@@ -220,7 +233,7 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
     function renderResults() {
       results.replaceChildren();
       const query = search.value.trim();
-      const matches = query ? searchCatalog([...foodChoices(customFoods), ...preparations], query) : [];
+      const matches = query ? searchCatalog([...preparations, ...foodChoices(customFoods)], query) : [];
       more.hidden = matches.length <= limit;
       status.textContent = !query ? '' : matches.length
         ? `Exibindo ${Math.min(limit, matches.length)} de ${matches.length} resultados.`
