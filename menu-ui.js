@@ -20,8 +20,10 @@ const extraFoods = [
     source: 'USDA SR28 · alimento 19165', kcal: 228, protein: 19.60, carbs: 57.90, fat: 13.70},
   {id: '10000000-0000-4000-8000-000000000002', name: 'Leite de vaca integral (3,25% de gordura)',
     source: 'USDA SR28 · alimento 01077', kcal: 61, protein: 3.15, carbs: 4.80, fat: 3.25},
+  {id: '10000000-0000-4000-8000-000000000004', name: 'Ovos mexidos',
+    source: 'USDA SR28 · alimento 01132', kcal: 149, protein: 9.99, carbs: 1.61, fat: 10.98},
 ];
-const extraSources = ' · <a href="https://www.ars.usda.gov/ARSUserFiles/80400535/Data/SR/SR28/reports/sr28fg19.pdf#page=324" target="_blank" rel="noopener noreferrer">USDA · cacau em pó</a> · <a href="https://www.ars.usda.gov/ARSUserFiles/80400525/Data/SR/SR28/reports/sr28fg01.pdf#page=632" target="_blank" rel="noopener noreferrer">USDA · leite integral</a>';
+const extraSources = ' · <a href="https://www.ars.usda.gov/ARSUserFiles/80400535/Data/SR/SR28/reports/sr28fg19.pdf#page=324" target="_blank" rel="noopener noreferrer">USDA · cacau em pó</a> · <a href="https://www.ars.usda.gov/ARSUserFiles/80400525/Data/SR/SR28/reports/sr28fg01.pdf#page=632" target="_blank" rel="noopener noreferrer">USDA · leite integral</a> · <a href="https://www.ars.usda.gov/ARSUserFiles/80400525/Data/SR/SR28/reports/sr28fg01.pdf#page=393" target="_blank" rel="noopener noreferrer">USDA · ovos mexidos</a>';
 const foodChoices = customFoods => [
   ...[...customFoods, ...extraFoods].map(food => ({name: food.name, detail: food.source, food, item: {customFood: food}})),
   ...foods.map(food => ({name: food.name, detail: `TACO nº ${food.id}${food.id === 455 ? ' · bebida genérica pronta' : food.id === 491 ? ' · pó genérico' : ''}`, food, item: {food: food.id}})),
@@ -98,7 +100,7 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
       item: {recipe: fruitSalad, recipeId: fruitSaladId},
     });
     root.innerHTML = `<div class="food-rows"></div><div class="picker" ${readonly ? 'hidden' : ''}>${snackPicker ? `<div class="weekly-actions" aria-label="Atalhos de lanche">
-      ${['Torrada', 'Leite com Nescau', 'Cacau em pó', 'Leite integral', 'Salada de frutas', 'Lanches'].map(term => `<button type="button" class="secondary" data-snack-search="${term}">${term}</button>`).join('')}
+      ${['Torrada', 'Leite com Nescau', 'Cacau em pó', 'Leite integral', 'Salada de frutas', 'Ovos mexidos', 'Lanches'].map(term => `<button type="button" class="secondary" data-snack-search="${term}">${term}</button>`).join('')}
       </div>` : ''}<label>Buscar alimento${preparations.length ? ' ou preparação' : ''}<input type="search" autocomplete="off"></label><p class="search-status" role="status"></p><div class="search-results"></div><button type="button" class="secondary" data-more-food hidden>Mostrar mais resultados</button>${registerFood ? '<button type="button" class="secondary" data-register-food>Cadastrar alimento</button>' : ''}</div>`;
     const rows = root.querySelector('.food-rows');
     const search = root.querySelector('input[type=search]');

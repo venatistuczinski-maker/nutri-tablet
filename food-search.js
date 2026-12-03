@@ -2,6 +2,7 @@ const groups = [
   ['mussarela muçarela mozzarella mozarella', [463]],
   ['queijos', [461, 462, 463, 464, 465, 466, 467, 468, 469]],
   ['leite com cacau', ['10000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002']],
+  ['ovo mexido lanches lanche', ['10000000-0000-4000-8000-000000000004']],
   ['torradas pão torrado', [63]],
   ['leite com nescau leite com chocolate achocolatado pronto', [455]],
   ['nescau achocolatado em po', [491]],
