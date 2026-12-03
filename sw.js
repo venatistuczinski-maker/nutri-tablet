@@ -1,16 +1,16 @@
-const VERSION='654d0f67166170c4';
+const VERSION='5f854e5e19642e72';
 const BASE=new URL('./',self.registration.scope);
 const PREFIX='nutrir-shell:'+BASE.pathname+':';
 const CACHE=PREFIX+VERSION;
 const APP_HASHES={
   'food-search.js':'e305ee66bf7d6df2c23dc10a7bd38af4b96c9dc423a44eb33eda3fd40b975b49',
   'app.js':'fd58f79e9db967bc009e9969362f8c7659276673c899143d9471808a4ffdf723',
-  'menu-ui.js':'f8ec3f0414202f977f8181e6c9748526859868716fc7c8a4a31ed89dd2a1ddf5',
+  'menu-ui.js':'f71e984b5cc7ae6c780e1d755ce97de4acc0533a229f61c8525edb1b440bf5be',
   'reports.js':'acefdf362d0eebfbd933a8d36caf0e8fc7c7571ec85ce592189c748017aea0f4',
   'foods.js':'4349595a50f581724e53c4f33c91fc50883156e294bb87bc97973b6567fae41f',
   'household-measures.js':'11ab559250c04d9a81f779fef81e64a792784cc330027df409eb84c583d3ddee',
   'ibge-measure-data.js':'a7ec12b69a8e165df70d9737a7bedc1c510d53122b55ae7533032c7b6ce13960',
-  'nutrition.js':'817232805231514e5f47019c77c75567f4e53f27cca5988018009dc4f1397472',
+  'nutrition.js':'90e6250f449425e8afaa4dae659b3e6a70f5a6bc7de6f43fd88f296ab5f715bf',
   'style.css':'4685d5218d311d960d0c7c51434fca121eae881aebbe15a1bd4f47f7cc97dae9',
 };
 const ASSETS=['./','./index.html','./app.js','./local-vault.js','./validation.js','./domain.js','./foods.js','./household-measures.js','./ibge-measure-data.js','./food-search.js','./nutrition.js','./menu-ui.js','./app-update.js','./reports.js','./style.css','./icon-192.png','./icon-512.png','./manifest.webmanifest','./icon.svg'].map(path=>new URL(path,BASE).href);

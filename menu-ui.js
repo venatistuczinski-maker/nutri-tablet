@@ -2,7 +2,7 @@ import {faoDensityUrl, ibgeMeasuresUrl, isMass, measureDefault, measureKey, meas
 import {days, meals, validDate} from './domain.js';
 import {foods, tacoUrl} from './foods.js';
 import {searchCatalog} from './food-search.js';
-import {grams, itemFood, localDate, mealItems, nutrients, shoppingList, totals, validateCustomFood, validateItems, validateRecipe, weekDates} from './nutrition.js';
+import {canLinkDinner, dinnerIndex, dinnerIsLinked, grams, itemFood, localDate, lunchIndex, nutrients, shoppingList, storedMealItems, totals, validateCustomFood, validateItems, validateRecipe, weekDates, withLinkedDinner} from './nutrition.js';
 
 const number = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 2});
 const format = value => number.format(value);
@@ -240,13 +240,16 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
   const completeItems = items => items.filter(item => Number.isFinite(grams(item)) && grams(item) > 0);
   function renderMenus(state, readonly, work) {
     const dates = weekDates(date);
-    work ??= {state, drafts: new Map(), touched: new Set(), customFoods: [...(state.customFoods ?? [])],
+    work ??= {state, drafts: new Map(), dinnerLinks: new Map(), touched: new Set(), customFoods: [...(state.customFoods ?? [])],
       newFoods: [], weights: measureDraft(state), timer: null, saving: false};
-    const {drafts, touched, customFoods, newFoods, weights} = work;
+    const {drafts, dinnerLinks, touched, customFoods, newFoods, weights} = work;
     const day = date;
     const edition = phase;
     const key = day + '/' + edition;
-    if (!drafts.has(key)) drafts.set(key, structuredClone(mealItems(work.state, day, edition)));
+    if (!drafts.has(key)) drafts.set(key, structuredClone(storedMealItems(work.state, day, edition)));
+    const linkAvailable = canLinkDinner(day, edition);
+    if (linkAvailable && !dinnerLinks.has(key)) dinnerLinks.set(key, dinnerIsLinked(work.state, day, edition));
+    const dinnerLinked = dinnerLinks.get(key);
     const entries = drafts.get(key);
     const weekLabel = monday => `${dateLabel(monday)} a ${dateLabel(weekDates(monday).at(-1))}`;
     main.innerHTML = `<h1>Cardápio semanal</h1>
@@ -260,7 +263,9 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
       <p id="weekly-save-status" role="status"></p>
       <p id="daily-vet" class="nutrition-total" aria-live="polite"></p>
       <p>Quantidades por pessoa. Use frações decimais, como 0,5 fatia ou 2 colheres.</p>${measureHelp}
-      <form id="dated-menu-form">${meals.map((name, index) => `<fieldset class="nutrition-meal"><legend>${name}</legend><div data-meal="${index}"></div><p data-vet="${index}" class="nutrition-total"></p></fieldset>`).join('')}
+      <form id="dated-menu-form">${meals.map((name, index) => `<fieldset class="nutrition-meal"><legend>${name}</legend>
+        ${index === dinnerIndex && linkAvailable ? `<label class="remember-login"><input type="checkbox" id="link-dinner" ${dinnerLinked ? 'checked' : ''} ${readonly ? 'disabled' : ''}> Repetir almoço no jantar</label>` : ''}
+        <div data-meal="${index}"></div><p data-vet="${index}" class="nutrition-total"></p></fieldset>`).join('')}
       ${readonly ? '' : '<button type="button" class="secondary" data-batch-measures>Aprovar e guardar medidas deste formulário</button>'}
       <button ${readonly ? 'hidden' : ''}>Salvar cardápio da semana</button></form>${source}</section>
       ${readonly ? '' : `<dialog id="menu-food-dialog" aria-labelledby="menu-food-title">
@@ -273,10 +278,16 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
       <p>Usa os cardápios planejados salvos. Itens sem peso ficam fora da lista. Pesos no estado indicado, sem ajuste para cascas, aparas ou cocção. Fichas são desdobradas em ingredientes.</p><ul id="shopping-list"></ul></section>
       <section><details><summary>Cardápios anteriores sem data</summary>${days.map(day => `<h3>${day}</h3><ul>${state.menus[day].map(meal => `<li>${esc(meal.name)} · ${esc(meal.description)} · ${meal.kcal} kcal</li>`).join('')}</ul>`).join('')}</details></section>`;
     function update() {
-      entries.forEach((items, index) => {
+      const effective = dinnerLinked ? withLinkedDinner(entries) : entries;
+      effective.forEach((items, index) => {
         main.querySelector(`[data-vet="${index}"]`).textContent = nutrientLabel(totals(completeItems(items)));
       });
-      const all = entries.flat();
+      if (dinnerLinked) {
+        main.querySelector(`[data-meal="${dinnerIndex}"]`).innerHTML = entries[lunchIndex].length
+          ? `<ul>${entries[lunchIndex].map(item => `<li>${esc(itemFood(item)?.name ?? item.recipe.name)}${Number.isFinite(grams(item)) && grams(item) > 0 ? ` · ${format(grams(item))} g` : ''}</li>`).join('')}</ul>`
+          : '<p>O jantar acompanhará os itens adicionados ao almoço.</p>';
+      }
+      const all = effective.flat();
       const complete = completeItems(all);
       main.querySelector('#daily-vet').textContent = 'Dia · ' + nutrientLabel(totals(complete)) +
         (complete.length < all.length ? ' · Total parcial, há medidas pendentes.' : '');
@@ -304,8 +315,17 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
       };
       dialog.querySelector('[data-cancel-food]').onclick = () => dialog.close();
     }
-    entries.forEach((items, index) => main.querySelector(`[data-meal="${index}"]`)
-      .append(itemEditor(items, customFoods, state.technicalRecipes ?? {}, weights, menuChanged, update, readonly, addFood)));
+    entries.forEach((items, index) => {
+      if (dinnerLinked && index === dinnerIndex) return;
+      main.querySelector(`[data-meal="${index}"]`)
+        .append(itemEditor(items, customFoods, state.technicalRecipes ?? {}, weights, menuChanged, update, readonly, addFood));
+    });
+    const linkControl = main.querySelector('#link-dinner');
+    if (linkControl) linkControl.onchange = () => {
+      dinnerLinks.set(key, linkControl.checked);
+      menuChanged();
+      renderMenus(work.state, readonly, work);
+    };
     update();
     const dateInput = main.querySelector('#menu-date');
     const phaseInput = main.querySelector('#menu-phase');
@@ -349,7 +369,7 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
       if (manual) writes.set(key, entries);
       try {
         for (const [key, items] of writes) {
-          try { items.forEach(meal => validateItems(meal, true)); }
+          try { (dinnerLinks.get(key) ? withLinkedDinner(items) : items).forEach(meal => validateItems(meal, true)); }
           catch { throw Error(`Revise as quantidades e aprove as medidas pendentes de ${dateLabel(key.split('/')[0])}.`); }
         }
       } catch (error) {
@@ -376,7 +396,9 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
           for (const [key, items] of writes) {
             const [day, phase] = key.split('/');
             next.datedMenus[day] ??= {};
-            next.datedMenus[day][phase] = items;
+            if (dinnerLinks.has(key)) next.datedMenus[day].dinnerLinked = dinnerLinks.get(key);
+            next.datedMenus[day][phase] = dinnerLinks.get(key) ? items.map((meal, index) =>
+              index === dinnerIndex ? storedMealItems(work.state, day, phase)[dinnerIndex] : meal) : items;
           }
         }, manual ? 'Cardápio salvo.' : '', saved => {
           work.state = saved;

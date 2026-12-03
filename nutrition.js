@@ -42,8 +42,29 @@ export function totals(items, divisor = 1) {
   return total;
 }
 
-export function mealItems(state, date, phase) {
+export const lunchIndex = meals.indexOf('Almoço');
+export const dinnerIndex = meals.indexOf('Jantar');
+
+export function storedMealItems(state, date, phase) {
   return state.datedMenus?.[date]?.[phase] ?? meals.map(() => []);
+}
+
+export function canLinkDinner(date, phase) {
+  return phase === 'planned' && new Date(date + 'T12:00:00Z').getUTCDay() !== 0;
+}
+
+export function dinnerIsLinked(state, date, phase) {
+  return canLinkDinner(date, phase) &&
+    (state.datedMenus?.[date]?.dinnerLinked ?? !storedMealItems(state, date, phase)[dinnerIndex].length);
+}
+
+export function withLinkedDinner(entries) {
+  return entries.map((items, index) => index === dinnerIndex ? entries[lunchIndex] : items);
+}
+
+export function mealItems(state, date, phase) {
+  const entries = storedMealItems(state, date, phase);
+  return dinnerIsLinked(state, date, phase) ? withLinkedDinner(entries) : entries;
 }
 
 export function shoppingList(state, dates, people) {
@@ -135,7 +156,10 @@ export function validateNutrition(state) {
     if (!state.datedMenus || typeof state.datedMenus !== 'object' || Array.isArray(state.datedMenus)) throw Error('Histórico inválido.');
     for (const [date, day] of Object.entries(state.datedMenus)) {
       if (!validDate(date) || !day || typeof day !== 'object' || Array.isArray(day)) throw Error('Data de cardápio inválida.');
-      for (const [phase, entries] of Object.entries(day)) {
+      if (day.dinnerLinked !== undefined && typeof day.dinnerLinked !== 'boolean') throw Error('Vínculo do jantar inválido.');
+      for (const phase of Object.keys(day)) {
+        if (phase === 'dinnerLinked') continue;
+        const entries = day[phase];
         if (!phases.includes(phase) || !Array.isArray(entries) || entries.length !== meals.length) throw Error('Cardápio inválido.');
         entries.forEach(items => validateItems(items, true, true));
       }
