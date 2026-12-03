@@ -15,6 +15,21 @@ const fruitSalad = {
   portions: 3,
   items: [182, 222, 225].map(food => ({food, quantity: 100, unit: 'g'})),
 };
+const houseToast = {
+  name: 'Torrada de presunto e queijo',
+  detail: 'Por unidade · pão francês 50 g, presunto 15 g e muçarela 20 g',
+  keywords: 'torrada torradas sanduiche misto quente lanche lanches',
+  item: {
+    recipeId: '10000000-0000-4000-8000-000000000005',
+    recipe: {
+      name: 'Torrada de presunto e queijo',
+      instructions: 'Monte com pão francês, presunto e muçarela e aqueça.',
+      yieldGrams: 85,
+      portions: 1,
+      items: [[53, 50], [439, 15], [463, 20]].map(([food, quantity]) => ({food, quantity, unit: 'g'})),
+    },
+  },
+};
 const extraFoods = [
   {id: '10000000-0000-4000-8000-000000000001', name: 'Cacau em pó sem açúcar',
     source: 'USDA SR28 · alimento 19165', kcal: 228, protein: 19.60, carbs: 57.90, fat: 13.70},
@@ -94,13 +109,14 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
   function itemEditor(items, customFoods, recipes, weights, changed, update, readonly, registerFood, snackPicker = false) {
     const root = document.createElement('div');
     const preparations = Object.entries(recipes).map(([recipeId, recipe]) => ({name: recipe.name, detail: 'Ficha técnica', item: {recipe, recipeId}}));
-    if (registerFood) preparations.push({
+    if (registerFood) preparations.push(houseToast, {
       name: fruitSalad.name, detail: 'Receita padrão · banana, maçã e mamão em partes iguais · 100 g por porção',
       keywords: 'lanches lanche sem acucar adicionado',
       item: {recipe: fruitSalad, recipeId: fruitSaladId},
     });
     root.innerHTML = `<div class="food-rows"></div><div class="picker" ${readonly ? 'hidden' : ''}>${snackPicker ? `<div class="weekly-actions" aria-label="Atalhos de lanche">
-      ${['Torrada', 'Leite com Nescau', 'Cacau em pó', 'Leite integral', 'Salada de frutas', 'Ovos mexidos', 'Lanches'].map(term => `<button type="button" class="secondary" data-snack-search="${term}">${term}</button>`).join('')}
+      <button type="button" class="secondary" data-add-toast>Adicionar torrada</button>
+      ${['Leite com Nescau', 'Cacau em pó', 'Leite integral', 'Salada de frutas', 'Ovos mexidos', 'Lanches'].map(term => `<button type="button" class="secondary" data-snack-search="${term}">${term}</button>`).join('')}
       </div>` : ''}<label>Buscar alimento${preparations.length ? ' ou preparação' : ''}<input type="search" autocomplete="off"></label><p class="search-status" role="status"></p><div class="search-results"></div><button type="button" class="secondary" data-more-food hidden>Mostrar mais resultados</button>${registerFood ? '<button type="button" class="secondary" data-register-food>Cadastrar alimento</button>' : ''}</div>`;
     const rows = root.querySelector('.food-rows');
     const search = root.querySelector('input[type=search]');
@@ -130,6 +146,7 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
         const group = (label, units, showWeight = false) => units.length
           ? `<optgroup label="${label}">${units.map(unit => option(unit, showWeight ? `${unit} · ${format(measureDefault(item, unit, weights.values)[0])} g` : unit)).join('')}</optgroup>` : '';
         row.innerHTML = `<legend>${esc(itemFood(item)?.name ?? item.recipe.name)}</legend>
+          ${item.recipeId === houseToast.item.recipeId ? `<small>${houseToast.detail}</small>` : ''}
           <label>Quantidade<input data-quantity type="number" min="0.000001" max="100000" step="any" inputmode="decimal" required value="${item.quantity}"></label>
           <label>Medida<select>${group('Com conversão disponível', options.reference, true)}
             ${group('Estimativas para aprovação', options.estimate, true)}
@@ -251,6 +268,8 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
     }
     search.oninput = () => {limit = 12; renderResults();};
     more.onclick = () => {limit += 12; renderResults();};
+    const toastButton = root.querySelector('[data-add-toast]');
+    if (toastButton) toastButton.onclick = () => addItem(houseToast);
     for (const button of root.querySelectorAll('[data-snack-search]')) button.onclick = () => {
       search.value = button.dataset.snackSearch;
       search.oninput();
