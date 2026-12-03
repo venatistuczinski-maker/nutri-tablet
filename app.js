@@ -36,20 +36,72 @@ function lock(){
   clearTimeout(lockTimer);vault.lock();user=null;csrf='';state={children:[],menus:{}};committed=null;dirty=false;main.replaceChildren();login();
 }
 function activity(){if(user&&mode==='local'){clearTimeout(lockTimer);lockTimer=setTimeout(lock,5*60*1000);}}
+const rememberedLoginKey='nutrir:remembered-login';
+
+function rememberedLogin(username){
+  try{
+    if(username===undefined)return localStorage.getItem(rememberedLoginKey) || '';
+    if(username)localStorage.setItem(rememberedLoginKey,username);
+    else localStorage.removeItem(rememberedLoginKey);
+  }catch{}
+  return '';
+}
+
 function login(){
   nutritionUI.reset();
   reportSelection=undefined;
   document.querySelector('nav').hidden=true;document.querySelector('#account')?.remove();
-  main.innerHTML=`<section><h1>Entrar no Nutrir</h1><p>${mode==='local'?'Cofre neste tablet. Funciona offline, sem mensalidade. Cada conta local possui seus próprios registros.':'Modo servidor: requer um servidor previamente configurado.'}</p><form id="login-form"><label>Usuário<input name="username" autocomplete="username" required maxlength="80" pattern="[a-zA-Z0-9._-]{3,80}"></label><label>Senha<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label><button>Entrar</button>${mode==='local'?'<button type="button" id="create-vault" class="secondary">Criar conta local</button>':''}</form><p>Use apenas dados fictícios. No modo local, não há recuperação de senha nem sincronização automática. Exporte backups regularmente.</p><button id="switch-mode" class="secondary">${mode==='local'?'Usar servidor existente':'Usar cofre local gratuito'}</button></section>`;
-  const form=main.querySelector('form');let busy=false;
-  async function enter(create){
-    if(busy||!form.reportValidity())return;busy=true;form.querySelectorAll('button').forEach(b=>b.disabled=true);
-    const f=new FormData(form);try{
-      const result=mode==='local'?await vault.open(f.get('username'),f.get('password'),create):await api('login',{method:'POST',body:JSON.stringify(Object.fromEntries(f))});
+  const local=mode==='local';
+  const passwordManager=local&&typeof PasswordCredential==='function'&&Boolean(navigator.credentials);
+  const savedUsername=local?rememberedLogin():'';
+  main.innerHTML=`<section><h1>Entrar no Nutrir</h1><p>${mode==='local'?'Cofre neste tablet. Funciona offline, sem mensalidade. Cada conta local possui seus próprios registros.':'Modo servidor: requer um servidor previamente configurado.'}</p><form id="login-form"><label>Usuário<input name="username" autocomplete="username" required maxlength="80" pattern="[a-zA-Z0-9._-]{3,80}" autocapitalize="none" spellcheck="false" value="${esc(savedUsername)}"></label><label>Senha<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>${local?'<label class="remember-login"><input name="remember" type="checkbox"> Lembrar usuário e oferecer salvar a senha no navegador</label>':''}
+    <button>Entrar</button>${passwordManager?'<button type="button" id="saved-login" class="secondary">Usar senha salva</button>':''}${mode==='local'?'<button type="button" id="create-vault" class="secondary">Criar conta local</button>':''}</form><p>Use apenas dados fictícios. No modo local, não há recuperação de senha nem sincronização automática. Exporte backups regularmente.</p><button id="switch-mode" class="secondary">${mode==='local'?'Usar servidor existente':'Usar cofre local gratuito'}</button></section>`;
+  const form=main.querySelector('form');let busy=false,picking=false;
+  if(local)form.elements.remember.checked=Boolean(savedUsername);
+  async function enter(create,usingSaved=false){
+    if(busy||picking||!form.reportValidity())return;busy=true;form.querySelectorAll('button').forEach(b=>b.disabled=true);
+    const f=new FormData(form);
+    const username=f.get('username'),password=f.get('password'),remember=f.has('remember');
+    try{
+      const result=mode==='local'?await vault.open(username,password,create):await api('login',{method:'POST',body:JSON.stringify(Object.fromEntries(f))});
       user=result.user;csrf=result.csrf;form.reset();await load();activity();
+      if(local){
+        rememberedLogin(remember?username:'');
+        if(remember&&passwordManager&&!usingSaved){
+          try{
+            await navigator.credentials.store(new PasswordCredential({id:username,password,name:username}));
+          }catch{
+            notify('Usuário lembrado. Use o preenchimento de senhas do navegador para guardar a senha.');
+          }
+        }
+      }
       if(create){const persistent=await navigator.storage?.persist?.();notify(persistent?'Cofre criado. Armazenamento persistente concedido; faça backups.':'Cofre criado. O navegador pode remover dados: exporte backups regularmente.');}
     }catch(error){notify(error.message);}finally{busy=false;form.querySelectorAll('button').forEach(b=>b.disabled=false);}
   }
+  form.querySelector('#saved-login')?.addEventListener('click',async event=>{
+    if(busy||picking)return;
+    const button=event.currentTarget;
+    picking=true;
+    button.disabled=true;
+    let credential;
+    try{
+      credential=await navigator.credentials.get({password:true,mediation:'required'});
+    }catch{
+      // The browser may decline access or the user may close its chooser.
+    }finally{
+      picking=false;
+      button.disabled=false;
+    }
+    if(!form.isConnected)return;
+    if(!credential?.password){
+      notify('Nenhuma senha selecionada. Use o preenchimento do navegador ou entre e marque a opção de lembrar.');
+      return;
+    }
+    form.elements.username.value=credential.id;
+    form.elements.password.value=credential.password;
+    form.elements.remember.checked=true;
+    await enter(false,true);
+  });
   form.onsubmit=e=>{e.preventDefault();enter(false);};
   main.querySelector('#create-vault')?.addEventListener('click',()=>enter(true));
   main.querySelector('#switch-mode').hidden=staticOnly;

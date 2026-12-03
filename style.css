@@ -71,3 +71,6 @@
   #print-report .kitchen-grid :is(th,td){padding:4px}
 }
 #print-report .kitchen-grid .missionary-day{background:#f2f2f2;text-align:center;vertical-align:middle}
+
+.remember-login{display:flex;align-items:center;gap:.65rem}
+.remember-login input{width:auto;min-height:0;margin:0;accent-color:#17633d}
