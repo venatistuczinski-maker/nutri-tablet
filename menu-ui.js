@@ -7,13 +7,20 @@ import {canLinkDinner, dinnerIndex, dinnerIsLinked, grams, itemFood, localDate, 
 const number = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 2});
 const format = value => number.format(value);
 const dateLabel = date => date.split('-').reverse().join('/');
+const extraFoods = [
+  {id: '10000000-0000-4000-8000-000000000001', name: 'Cacau em pó sem açúcar',
+    source: 'USDA SR28 · alimento 19165', kcal: 228, protein: 19.60, carbs: 57.90, fat: 13.70},
+  {id: '10000000-0000-4000-8000-000000000002', name: 'Leite de vaca integral (3,25% de gordura)',
+    source: 'USDA SR28 · alimento 01077', kcal: 61, protein: 3.15, carbs: 4.80, fat: 3.25},
+];
+const extraSources = ' · <a href="https://www.ars.usda.gov/ARSUserFiles/80400535/Data/SR/SR28/reports/sr28fg19.pdf#page=324" target="_blank" rel="noopener noreferrer">USDA · cacau em pó</a> · <a href="https://www.ars.usda.gov/ARSUserFiles/80400525/Data/SR/SR28/reports/sr28fg01.pdf#page=632" target="_blank" rel="noopener noreferrer">USDA · leite integral</a>';
 const foodChoices = customFoods => [
-  ...customFoods.map(food => ({name: food.name, detail: food.source, food, item: {customFood: food}})),
-  ...foods.map(food => ({name: food.name, detail: `TACO nº ${food.id}`, food, item: {food: food.id}})),
+  ...[...customFoods, ...extraFoods].map(food => ({name: food.name, detail: food.source, food, item: {customFood: food}})),
+  ...foods.map(food => ({name: food.name, detail: `TACO nº ${food.id}${food.id === 455 ? ' · bebida genérica pronta' : food.id === 491 ? ' · pó genérico' : ''}`, food, item: {food: food.id}})),
 ];
 const nutrientNames = {kcal: 'Energia (kcal)', protein: 'Proteínas (g)', carbs: 'Carboidratos (g)', fat: 'Lipídios (g)'};
 const nutrientLabel = values => `VET ${format(values.kcal)} kcal · Proteínas ${format(values.protein)} g · Carboidratos ${format(values.carbs)} g · Lipídios ${format(values.fat)} g`;
-const source = `<p class="muted">Valores por peso comestível. Traços são tratados como zero. <a href="${tacoUrl}" target="_blank" rel="noopener noreferrer">TACO, NEPA/UNICAMP, 4ª edição, 2011</a> · <a href="https://www.tbca.net.br/" target="_blank" rel="noopener noreferrer">Consultar TBCA online</a></p>`;
+const source = `<p class="muted">Valores por peso comestível. Traços são tratados como zero. <a href="${tacoUrl}" target="_blank" rel="noopener noreferrer">TACO, NEPA/UNICAMP, 4ª edição, 2011</a> · <a href="https://www.tbca.net.br/" target="_blank" rel="noopener noreferrer">Consultar TBCA online</a>${extraSources}</p>`;
 
 const measureHelp = `<p>As medidas com peso aparecem primeiro. Confirme as estimativas sugeridas ou informe a pesagem. Para guardar um peso da Casa, toque em “Guardar padrão” ou use “Aprovar e guardar medidas deste formulário”. Salve para gravar os padrões no cofre. Fontes de referência: <a href="${ibgeMeasuresUrl}" target="_blank" rel="noopener noreferrer">IBGE · POF</a> e <a href="${faoDensityUrl}" target="_blank" rel="noopener noreferrer">FAO/INFOODS · densidades</a>.</p>`;
 
@@ -74,10 +81,12 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
   const reset = () => { date = localDate(); phase = 'planned'; people = 30; recipeId = ''; flushMenu = undefined; };
   reset();
 
-  function itemEditor(items, customFoods, recipes, weights, changed, update, readonly, registerFood) {
+  function itemEditor(items, customFoods, recipes, weights, changed, update, readonly, registerFood, snackPicker = false) {
     const root = document.createElement('div');
     const preparations = Object.entries(recipes).map(([recipeId, recipe]) => ({name: recipe.name, detail: 'Ficha técnica', item: {recipe, recipeId}}));
-    root.innerHTML = `<div class="food-rows"></div><div class="picker" ${readonly ? 'hidden' : ''}><label>Buscar alimento${Object.keys(recipes).length ? ' ou preparação' : ''}<input type="search" autocomplete="off"></label><p class="search-status" role="status"></p><div class="search-results"></div><button type="button" class="secondary" data-more-food hidden>Mostrar mais resultados</button>${registerFood ? '<button type="button" class="secondary" data-register-food>Cadastrar alimento</button>' : ''}</div>`;
+    root.innerHTML = `<div class="food-rows"></div><div class="picker" ${readonly ? 'hidden' : ''}>${snackPicker ? `<div class="weekly-actions" aria-label="Atalhos de lanche">
+      ${['Torrada', 'Leite com Nescau', 'Cacau em pó', 'Leite integral', 'Lanches'].map(term => `<button type="button" class="secondary" data-snack-search="${term}">${term}</button>`).join('')}
+      </div>` : ''}<label>Buscar alimento${Object.keys(recipes).length ? ' ou preparação' : ''}<input type="search" autocomplete="off"></label><p class="search-status" role="status"></p><div class="search-results"></div><button type="button" class="secondary" data-more-food hidden>Mostrar mais resultados</button>${registerFood ? '<button type="button" class="secondary" data-register-food>Cadastrar alimento</button>' : ''}</div>`;
     const rows = root.querySelector('.food-rows');
     const search = root.querySelector('input[type=search]');
     const results = root.querySelector('.search-results');
@@ -227,6 +236,10 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
     }
     search.oninput = () => {limit = 12; renderResults();};
     more.onclick = () => {limit += 12; renderResults();};
+    for (const button of root.querySelectorAll('[data-snack-search]')) button.onclick = () => {
+      search.value = button.dataset.snackSearch;
+      search.oninput();
+    };
     const register = root.querySelector('[data-register-food]');
     if (register) register.onclick = () => {
       if (items.length >= 100) return notify('Limite de 100 itens.');
@@ -318,7 +331,7 @@ export function createNutritionUI({main, esc, notify, discard, markDirty, persis
     entries.forEach((items, index) => {
       if (dinnerLinked && index === dinnerIndex) return;
       main.querySelector(`[data-meal="${index}"]`)
-        .append(itemEditor(items, customFoods, state.technicalRecipes ?? {}, weights, menuChanged, update, readonly, addFood));
+        .append(itemEditor(items, customFoods, state.technicalRecipes ?? {}, weights, menuChanged, update, readonly, addFood, index === 0 || index === 1 || index === 3 || index === 5));
     });
     const linkControl = main.querySelector('#link-dinner');
     if (linkControl) linkControl.onchange = () => {
