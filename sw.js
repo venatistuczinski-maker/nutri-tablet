@@ -1,8 +1,9 @@
-const VERSION='d7b7a8c0ea1d3651';
+const VERSION='654d0f67166170c4';
 const BASE=new URL('./',self.registration.scope);
 const PREFIX='nutrir-shell:'+BASE.pathname+':';
 const CACHE=PREFIX+VERSION;
 const APP_HASHES={
+  'food-search.js':'e305ee66bf7d6df2c23dc10a7bd38af4b96c9dc423a44eb33eda3fd40b975b49',
   'app.js':'fd58f79e9db967bc009e9969362f8c7659276673c899143d9471808a4ffdf723',
   'menu-ui.js':'f8ec3f0414202f977f8181e6c9748526859868716fc7c8a4a31ed89dd2a1ddf5',
   'reports.js':'acefdf362d0eebfbd933a8d36caf0e8fc7c7571ec85ce592189c748017aea0f4',

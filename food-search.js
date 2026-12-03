@@ -12,6 +12,8 @@ const groups = [
   ['aipim macaxeira', [129, 130, 132]],
   ['bergamota bergamotas', [237, 238, 251]],
   ['carne seca', [338, 339]],
+  ['file mignon', [357, 358]],
+  ['carne moida', [326, 327]],
   ['carreteiro de charque', [526]],
   ['missões missioneiro regional', [62, 129, 132, 237, 238, 251, 338, 347, 423, 443, 500, 526, 595]],
 ];
@@ -26,17 +28,48 @@ function normalize(value) {
     .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
+const meatNames = [
+  [/^porco /, 'porco carne carnes suina suinas suino suinos'],
+  [/\bbovin[ao]\b/, 'carne carnes bovina bovinas bovino bovinos boi vaca'],
+  [/^(?:frango|peru) /, 'carne carnes ave aves'],
+  [/^frango /, 'galinha'],
+];
+const preparationNames = [
+  [/\bassad[ao]s?\b/, 'assado assada assados assadas'],
+  [/\bgrelhad[ao]s?\b/, 'grelhado grelhada grelhados grelhadas'],
+  [/\bcozid[ao]s?\b/, 'cozido cozida cozidos cozidas'],
+  [/\bfrit[ao]s?\b/, 'frito frita fritos fritas'],
+  [/\bcru[ao]?s?\b/, 'cru crua crus cruas'],
+];
+
+function searchTerms(choice, name) {
+  const extra = [normalize(aliases.get(choice.food?.id) ?? '')];
+  if (choice.food) {
+    for (const [pattern, words] of meatNames) {
+      if (pattern.test(name)) extra.push(words);
+    }
+    if (choice.food.id >= 273 && choice.food.id <= 322 && !/^camarao |^caranguejo /.test(name)) {
+      extra.push('peixe peixes pescado pescados');
+    }
+  }
+  for (const [pattern, words] of preparationNames) {
+    if (pattern.test(name)) extra.push(words);
+  }
+  return extra.join(' ');
+}
+
 export function searchCatalog(choices, query) {
   const normalized = normalize(query);
   if (!normalized) return choices;
-  const terms = normalized.split(' ');
+  const terms = normalized.split(' ').filter(term => !['de','da','do','das','dos'].includes(term));
+  if (!terms.length) return [];
   const matches = [];
   for (const choice of choices) {
     const name = normalize(choice.name);
     const words = name.split(' ');
-    const extra = normalize(aliases.get(choice.food?.id) ?? '');
+    const extra = searchTerms(choice, name);
     if (!terms.every(term => name.includes(term) || extra.includes(term))) continue;
-    const rank = name === normalized ? 0 : name.startsWith(normalized) ? 1
+    const rank = name === normalized || (normalized === 'frango assado' && choice.food?.id === 403) ? 0 : name.startsWith(normalized) ? 1
       : words[0].startsWith(terms[0]) && terms.every(term => name.includes(term)) ? 2
       : terms.every(term => name.includes(term)) ? 3 : 4;
     matches.push({choice, rank});
